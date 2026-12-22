@@ -30,15 +30,16 @@ This runs the test programs and prints a disassembly of one of them. It needs Py
 
 Every instruction has a fixed 64-bit format with a single 32-bit operand field. Instead of making instructions wider when an operation needs more data, parameters are pushed onto the operand stack first, and the operation pops them.
 
-`poly4` shows this. It evaluates a cubic polynomial, which takes four float coefficients plus an input value: 160 bits of parameters. These could never fit in the operand field, so `poly4` encodes as a bare opcode and reads everything from the stack:
+`poly4` shows this. It evaluates a 4th degree polynomial, which takes five float coefficients plus an input value: 192 bits of parameters. These could never fit in the operand field, so `poly4` encodes as a bare opcode and reads everything from the stack. The coefficients are pushed from highest degree to lowest, so the last one is the constant term:
 
 ```python
-("fpush", 1.0),  # c0
-("fpush", 2.0),  # c1
-("fpush", 3.0),  # c2
-("fpush", 4.0),  # c3
 ("fpush", 2.0),  # x
-("poly4",),      # 1 + 2*2 + 3*4 + 4*8 = 49.0
+("fpush", 1.0),  # c4
+("fpush", 2.0),  # c3
+("fpush", 3.0),  # c2
+("fpush", 4.0),  # c1
+("fpush", 5.0),  # c0 (constant)
+("poly4",),      # 1*16 + 2*8 + 3*4 + 4*2 + 5 = 57.0
 ```
 
 ### No call stack
