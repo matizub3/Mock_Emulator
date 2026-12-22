@@ -17,8 +17,8 @@ therefore receives its arguments with the return address on top:
     [arg, ret]  -> function body ->  [result, ret]  -> ret
 
 Parameters that are too large to fit in an instruction are pushed onto the
-operand stack first, and the op pops them. For example, poly4 takes four
-float coefficients plus an input value: 160 bits of parameters that could
+operand stack first, and the op pops them. For example, poly4 takes five
+float coefficients plus an input value: 192 bits of parameters that could
 never fit in the 32-bit operand field. Instead, poly4 is a bare opcode and
 reads everything from the stack.
 
@@ -85,8 +85,8 @@ OPCODES = {
 
 # Reverse table for decoding: opcode number -> name
 OPCODE_NAMES = {}
-for _name in OPCODES:
-    OPCODE_NAMES[OPCODES[_name][0]] = _name
+for name in OPCODES:
+    OPCODE_NAMES[OPCODES[name][0]] = name
 
 OPCODE_SHIFT  = 56
 OPERAND_MASK  = 0xFFFFFFFF
@@ -759,12 +759,16 @@ class CPU:
         return []
 
     def op_poly4(self, arg):
-        """Evaluate a cubic polynomial with 4 coefficients at x.
+        """Evaluate a 4th degree polynomial with 5 coefficients at x.
 
-        Stack: [c0, c1, c2, c3, x] -> [c0 + c1*x + c2*x**2 + c3*x**3]
+        Stack: [x, c4, c3, c2, c1, c0] ->
+               [c4*x**4 + c3*x**3 + c2*x**2 + c1*x + c0]
 
-        This op exists to show how large parameters are handled. Four
-        float32 coefficients plus x need 160 bits, far more than the
+        The coefficients are pushed from highest degree to lowest, so the
+        last parameter, c0, is the constant term.
+
+        This op exists to show how large parameters are handled. Five
+        float32 coefficients plus x need 192 bits, far more than the
         32-bit operand field. Instead of storing them in the instruction,
         the program pushes them onto the stack and poly4 pops them, so
         poly4 itself encodes as a bare 8-bit opcode.
@@ -776,19 +780,21 @@ class CPU:
             list: An empty list of effects.
 
         Raises:
-            RuntimeError: If the stack holds fewer than five values or
+            RuntimeError: If the stack holds fewer than six values or
                 any of them is not a float.
         """
 
-        # Pop in reverse push order: x first, then c3 down to c0
-        x = self.pop_float()
-        c3 = self.pop_float()
-        c2 = self.pop_float()
-        c1 = self.pop_float()
+        # Pop in reverse push order: c0 first, then c1 up to c4, then x
         c0 = self.pop_float()
+        c1 = self.pop_float()
+        c2 = self.pop_float()
+        c3 = self.pop_float()
+        c4 = self.pop_float()
+        x = self.pop_float()
 
-        # Construct 4th degree polynomial
-        result = c3
+        # Evaluate the 4th degree polynomial at x
+        result = c4
+        result = result * x + c3
         result = result * x + c2
         result = result * x + c1
         result = result * x + c0
@@ -1529,18 +1535,19 @@ def main():
     ]
     assert Machine().execute(prog_float) == [3.75, 3]
 
-    # 4b. Large parameters go on the stack: poly4 reads 5 floats from it
+    # 4b. Large parameters go on the stack: poly4 reads 6 floats from it
     prog_poly4 = [
-        ("fpush", 1.0),  # c0
-        ("fpush", 2.0),  # c1
-        ("fpush", 3.0),  # c2
-        ("fpush", 4.0),  # c3
         ("fpush", 2.0),  # x
-        ("poly4",),      # 1 + 2*2 + 3*4 + 4*8
-        ("print",),      # 49.0
+        ("fpush", 1.0),  # c4
+        ("fpush", 2.0),  # c3
+        ("fpush", 3.0),  # c2
+        ("fpush", 4.0),  # c1
+        ("fpush", 5.0),  # c0 (constant)
+        ("poly4",),      # 1*16 + 2*8 + 3*4 + 4*2 + 5
+        ("print",),      # 57.0
         ("halt",),
     ]
-    assert Machine().execute(prog_poly4) == [49.0]
+    assert Machine().execute(prog_poly4) == [57.0]
 
     # poly4 itself is a bare opcode: nothing but 8 bits of opcode
     assert encode_instruction(("poly4",)) == 0x2400000000000000
@@ -1548,7 +1555,7 @@ def main():
     # Storing the parameters in the instruction instead would not fit,
     # so the encoder rejects it
     try:
-        encode_instruction(("poly4", 1.0, 2.0, 3.0, 4.0, 2.0))
+        encode_instruction(("poly4", 2.0, 1.0, 2.0, 3.0, 4.0, 5.0))
         raise AssertionError("poly4 parameters should not fit in the instruction")
     except ValueError:
         pass
@@ -1616,7 +1623,7 @@ def main():
         (prog_twice, [6, 20]),
         (prog_recursive, [10]),
         (prog_float, [3.75, 3]),
-        (prog_poly4, [49.0]),
+        (prog_poly4, [57.0]),
         (prog_qpu, [1, -1]),
         (prog_hardware, [1, 0, 1, 0, 0]),
     ]
